@@ -1,5 +1,6 @@
 package com.test.jsr
 
+import android.view.ViewGroup
 import org.json.JSONObject
 
 /**
@@ -75,6 +76,20 @@ internal object NodeProps {
     }
 
     /** At least one of the two px sizes is present. */
+
+    /**
+     * lp с явными размерами, безопасные для ЛЮБОГО родителя: класс lp должен
+     * совпадать с классом родителя, иначе LinearLayout.measureVertical кидает
+     * ClassCastException (FrameLayout.LayoutParams → LinearLayout.LayoutParams,
+     * крах кнопки Color в yolo-hello при patch-обновлении). До addView
+     * (parent == null) MarginLayoutParams — addView конвертирует его сам.
+     */
+    fun sizedLp(v: android.view.View, w: Int, h: Int): ViewGroup.LayoutParams = when (v.parent) {
+        is android.widget.LinearLayout -> android.widget.LinearLayout.LayoutParams(w, h)
+        is android.widget.FrameLayout, is FillLayout -> android.widget.FrameLayout.LayoutParams(w, h)
+        else -> ViewGroup.MarginLayoutParams(w, h)
+    }
+
     fun hasSize(w: Int, h: Int): Boolean = w > 0 || h > 0
 
     /** radius prop in px; absent/negative -> -1 (no radius). */

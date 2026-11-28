@@ -115,7 +115,7 @@ internal object LayoutMapper : NodeMapper {
     override val configure = mapOf(
         "sizedBox" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
             val wpx = NodeProps.pxOf(n.props, "width"); val hpx = NodeProps.pxOf(n.props, "height")
-            v.layoutParams = FrameLayout.LayoutParams(wpx, hpx)
+            v.layoutParams = NodeProps.sizedLp(v, wpx, hpx)
         },
         "padding" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
             val ins = NodeProps.boxInset(n.props, "padding")
@@ -522,7 +522,7 @@ internal object EffectsMapper : NodeMapper {
             val fw = when { w > 0 -> w; side > 0 -> side; else -> 0 }
             val fh = when { h > 0 -> h; side > 0 -> side; else -> 0 }
             if (fw > 0 || fh > 0) {
-                v.layoutParams = FrameLayout.LayoutParams(
+                v.layoutParams = NodeProps.sizedLp(v,
                     if (fw > 0) fw else ViewGroup.LayoutParams.WRAP_CONTENT,
                     if (fh > 0) fh else ViewGroup.LayoutParams.WRAP_CONTENT)
             }
@@ -532,7 +532,7 @@ internal object EffectsMapper : NodeMapper {
             // расширяется в constraints родителя), если не задан явный размер.
             val w = NodeProps.pxOf(n.props, "width")
             val h = NodeProps.pxOf(n.props, "height")
-            v.layoutParams = FrameLayout.LayoutParams(
+            v.layoutParams = NodeProps.sizedLp(v,
                 if (w > 0) w else ViewGroup.LayoutParams.MATCH_PARENT,
                 if (h > 0) h else ViewGroup.LayoutParams.MATCH_PARENT)
             (v as ChartView).load(n.props)
@@ -540,7 +540,7 @@ internal object EffectsMapper : NodeMapper {
         "flChart" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
             val w = NodeProps.pxOf(n.props, "width")
             val h = NodeProps.pxOf(n.props, "height")
-            v.layoutParams = FrameLayout.LayoutParams(
+            v.layoutParams = NodeProps.sizedLp(v,
                 if (w > 0) w else ViewGroup.LayoutParams.MATCH_PARENT,
                 if (h > 0) h else ViewGroup.LayoutParams.MATCH_PARENT)
             (v as ChartView).load(n.props)
@@ -563,7 +563,7 @@ internal object DrawMapper : NodeMapper {
         "circle" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
             val size = NodeProps.pxOf(n.props, "size").coerceAtLeast(1)
             v.background = roundDrawable(fillOr(n.props, "#6366F1"), size / 2f)
-            v.layoutParams = FrameLayout.LayoutParams(size, size)
+            v.layoutParams = NodeProps.sizedLp(v, size, size)
         },
     )
 }
@@ -840,7 +840,7 @@ private fun fillBackground(v: View, props: JSONObject) {
 private fun sizeOf(v: View, props: JSONObject, wKey: String, hKey: String) {
     val w = NodeProps.pxOf(props, wKey)
     val h = NodeProps.pxOf(props, hKey)
-    if (NodeProps.hasSize(w, h)) v.layoutParams = FrameLayout.LayoutParams(w.coerceAtLeast(1), h.coerceAtLeast(1))
+    if (NodeProps.hasSize(w, h)) v.layoutParams = NodeProps.sizedLp(v, w.coerceAtLeast(1), h.coerceAtLeast(1))
 }
 
 private fun roundOf(background: android.graphics.drawable.Drawable?): GradientDrawable? =

@@ -233,7 +233,7 @@
                 card(t, [
                   caption(t, 'RADIO'),
                   {
-                    type: 'wrap', spacing: 8, runSpacing: 8,
+                    type: 'row', spacing: 8, bg: '#FF0000',
                     children: [
                       { type: 'radio', value: 'standard', groupValue: state.radio, label: 'Standard', onChanged: 'radio_changed' },
                       { type: 'radio', value: 'compact', groupValue: state.radio, label: 'Compact', onChanged: 'radio_changed' }

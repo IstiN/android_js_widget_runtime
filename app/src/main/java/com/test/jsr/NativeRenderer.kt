@@ -54,6 +54,37 @@ class NativeRenderer(
         return result.ops
     }
 
+    /**
+     * Страхующая сетка после render/patch: lp каждого view должен
+     * соответствовать классу родителя (LinearLayout vs FrameLayout),
+     * иначе measure кидает ClassCastException (yolo-hello Color).
+     */
+    fun sanitizeLayoutParams(root: ViewGroup) {
+        fun walk(v: View) {
+            if (v !is ViewGroup) return
+            for (i in 0 until v.childCount) {
+                val c = v.getChildAt(i)
+                val lp = c.layoutParams
+                if (lp != null) {
+                    val ok = when (v) {
+                        is LinearLayout -> lp is LinearLayout.LayoutParams
+                        is FrameLayout -> lp is FrameLayout.LayoutParams
+                        else -> true
+                    }
+                    if (!ok) {
+                        c.layoutParams = when (v) {
+                            is LinearLayout -> LinearLayout.LayoutParams(lp.width, lp.height)
+                            is FrameLayout -> FrameLayout.LayoutParams(lp.width, lp.height)
+                            else -> lp
+                        }
+                    }
+                }
+                walk(c)
+            }
+        }
+        walk(root)
+    }
+
     /** Сброс между загрузками виджетов (loadWidget очищает контейнер сам). */
     fun reset() {
         views.clear()

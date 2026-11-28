@@ -126,11 +126,10 @@ object Animators {
         val w = s.optDouble("width", Double.NaN).toFloat()
         val h = s.optDouble("height", Double.NaN).toFloat()
         if (!w.isNaN() || !h.isNaN()) {
-            val lp = v.layoutParams ?: FrameLayout.LayoutParams(0, 0)
-            v.layoutParams = FrameLayout.LayoutParams(
-                if (!w.isNaN()) w.toInt() else lp.width,
-                if (!h.isNaN()) h.toInt() else lp.height,
-            )
+            val lp = v.layoutParams
+            v.layoutParams = NodeProps.sizedLp(v,
+                if (!w.isNaN()) w.toInt() else lp?.width ?: 0,
+                if (!h.isNaN()) h.toInt() else lp?.height ?: 0)
         }
     }
 

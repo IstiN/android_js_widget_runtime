@@ -51,7 +51,7 @@ internal object MediaNodes {
         if (w > 0 || h > 0) {
             val lp = v.layoutParams ?: FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            v.layoutParams = FrameLayout.LayoutParams(
+            v.layoutParams = NodeProps.sizedLp(v,
                 if (w > 0) w else lp.width,
                 if (h > 0) h else lp.height)
         }

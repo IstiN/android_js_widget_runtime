@@ -170,12 +170,14 @@ internal object M3Nodes {
         row.removeAllViews()
         val segments = n.props.optJSONArray("segments") ?: return
         val selected = n.props.optJSONArray("selected")
-        val selSet = HashSet<Int>()
-        if (selected != null) for (i in 0 until selected.length()) selSet.add(selected.optInt(i))
+        // Контракт: selected — МАССИВ ЗНАЧЕНИЙ-строк (['week']), не индексов;
+        // optInt('week')→0 подсвечивал первую кнопку (Day всегда активна).
+        val selVals = HashSet<String>()
+        if (selected != null) for (i in 0 until selected.length()) selVals.add(selected.optString(i))
         val accent = colorOf("#818cf8", 0xFF818CF8.toInt())
         for (i in 0 until segments.length()) {
             val s = segments.optJSONObject(i) ?: continue
-            val isSel = i in selSet
+            val isSel = s.optString("value") in selVals
             val t = labelView(v.context, s.optString("label"),
                 if (isSel) Color.WHITE else 0xFF94A3B8.toInt(), 13f, isSel)
                 .apply { gravity = Gravity.CENTER; setPadding(dp(v.context, 16f).toInt(),
