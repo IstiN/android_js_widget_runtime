@@ -24,9 +24,8 @@
     "status": "partial"
   },
   {
-    "reason": "fallback",
     "type": "animatedPositioned",
-    "status": "partial"
+    "status": "yes"
   },
   {
     "reason": "fallback",
@@ -48,9 +47,8 @@
     "status": "partial"
   },
   {
-    "reason": "host contract",
     "type": "audio_player",
-    "status": "partial"
+    "status": "yes"
   },
   {
     "type": "badge",
@@ -66,14 +64,12 @@
     "status": "partial"
   },
   {
-    "reason": "fallback",
     "type": "bottomAppBar",
-    "status": "partial"
+    "status": "yes"
   },
   {
-    "reason": "fallback",
     "type": "bottomSheet",
-    "status": "partial"
+    "status": "yes"
   },
   {
     "type": "button",
@@ -84,18 +80,16 @@
     "status": "yes"
   },
   {
-    "reason": "fallback",
     "type": "carousel",
-    "status": "partial"
+    "status": "yes"
   },
   {
     "type": "center",
     "status": "yes"
   },
   {
-    "reason": "fallback",
     "type": "chart",
-    "status": "partial"
+    "status": "yes"
   },
   {
     "type": "checkbox",
@@ -132,23 +126,20 @@
     "status": "yes"
   },
   {
-    "reason": "fallback",
     "type": "datePicker",
-    "status": "partial"
+    "status": "yes"
   },
   {
-    "reason": "fallback",
     "type": "dialog",
-    "status": "partial"
+    "status": "yes"
   },
   {
     "type": "divider",
     "status": "yes"
   },
   {
-    "reason": "fallback",
     "type": "drawer",
-    "status": "partial"
+    "status": "yes"
   },
   {
     "type": "dropdown",
@@ -173,9 +164,8 @@
     "status": "yes"
   },
   {
-    "reason": "fallback",
     "type": "flChart",
-    "status": "partial"
+    "status": "yes"
   },
   {
     "reason": "fallback",
@@ -192,14 +182,12 @@
     "status": "partial"
   },
   {
-    "reason": "fallback",
     "type": "icon",
-    "status": "partial"
+    "status": "yes"
   },
   {
-    "reason": "fallback",
     "type": "iconButton",
-    "status": "partial"
+    "status": "yes"
   },
   {
     "reason": "fallback",
@@ -228,9 +216,8 @@
     "status": "yes"
   },
   {
-    "reason": "host contract",
     "type": "map",
-    "status": "partial"
+    "status": "yes"
   },
   {
     "reason": "fallback",
@@ -238,14 +225,12 @@
     "status": "partial"
   },
   {
-    "reason": "fallback",
     "type": "navigationBar",
-    "status": "partial"
+    "status": "yes"
   },
   {
-    "reason": "fallback",
     "type": "navigationRail",
-    "status": "partial"
+    "status": "yes"
   },
   {
     "type": "opacity",
@@ -301,14 +286,12 @@
     "status": "yes"
   },
   {
-    "reason": "fallback",
     "type": "searchBar",
-    "status": "partial"
+    "status": "yes"
   },
   {
-    "reason": "fallback",
     "type": "segmentedButton",
-    "status": "partial"
+    "status": "yes"
   },
   {
     "type": "sizedBox",
@@ -319,9 +302,8 @@
     "status": "yes"
   },
   {
-    "reason": "fallback",
     "type": "snackBar",
-    "status": "partial"
+    "status": "yes"
   },
   {
     "type": "spacer",
@@ -332,9 +314,8 @@
     "status": "yes"
   },
   {
-    "reason": "fallback",
     "type": "svg",
-    "status": "partial"
+    "status": "yes"
   },
   {
     "type": "switch",
@@ -367,9 +348,8 @@
     "status": "partial"
   },
   {
-    "reason": "fallback",
     "type": "timePicker",
-    "status": "partial"
+    "status": "yes"
   },
   {
     "reason": "fallback",
@@ -377,9 +357,8 @@
     "status": "partial"
   },
   {
-    "reason": "host contract",
     "type": "video",
-    "status": "partial"
+    "status": "yes"
   },
   {
     "reason": "host contract",
@@ -387,9 +366,8 @@
     "status": "partial"
   },
   {
-    "reason": "host contract",
     "type": "webView",
-    "status": "partial"
+    "status": "yes"
   },
   {
     "reason": "fallback",
