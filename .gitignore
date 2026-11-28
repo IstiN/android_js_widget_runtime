@@ -6,3 +6,4 @@ local.properties
 app/.cxx/
 .conformance/
 app/src/androidTest/assets/
+run9.log

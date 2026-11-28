@@ -139,8 +139,17 @@ object JsWidgetTree {
         else -> throw IllegalArgumentException("node child is not an object: $child")
     }
 
-    /** children-массив | child | items; отсутствие -> пустой список. */
+    /** children-массив | child | items; drawer-проп первым ребёнком; отсутствие -> пустой список. */
     private fun rawChildren(working: JSONObject): List<Any> {
+        // drawer: {drawer: <panel>, child: <body>} — панель прикрепляется
+        // первым ребёнком (rendered into DrawerView.panel in attachChildren).
+        if (working.optString("type") == "drawer" &&
+            working.optJSONObject("drawer")?.has("type") == true) {
+            val body = listOfNotNull(
+                working.optJSONArray("children")?.takeIf { it.length() > 0 }?.get(0)
+                    ?: working.opt("child"))
+            return listOf(working.getJSONObject("drawer")) + body
+        }
         working.optJSONArray("children")?.let { a ->
             return (0 until a.length()).map { a.get(it) }
         }

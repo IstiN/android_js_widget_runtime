@@ -10,6 +10,7 @@ import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
 import android.view.animation.OvershootInterpolator
 import android.animation.TimeInterpolator
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import org.json.JSONObject
 
@@ -125,8 +126,8 @@ object Animators {
         val w = s.optDouble("width", Double.NaN).toFloat()
         val h = s.optDouble("height", Double.NaN).toFloat()
         if (!w.isNaN() || !h.isNaN()) {
-            val lp = v.layoutParams ?: LinearLayout.LayoutParams(0, 0)
-            v.layoutParams = LinearLayout.LayoutParams(
+            val lp = v.layoutParams ?: FrameLayout.LayoutParams(0, 0)
+            v.layoutParams = FrameLayout.LayoutParams(
                 if (!w.isNaN()) w.toInt() else lp.width,
                 if (!h.isNaN()) h.toInt() else lp.height,
             )

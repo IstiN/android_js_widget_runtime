@@ -5,7 +5,9 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.LinearGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import android.view.View
 import org.json.JSONObject
 import kotlin.math.min
@@ -44,12 +46,25 @@ class ChartView(context: Context) : View(context) {
     )
 
     fun load(nodeProps: JSONObject) {
-        props = nodeProps
-        kind = nodeProps.optString("chartType", "line")
+        var p = nodeProps
+        // Формат stocks/crypto: {points:[числа], color, fill} без chartType —
+        // синтезируем одну серию, чтобы line-рендер работал из коробки.
+        if (!p.has("series") && p.optJSONArray("points") != null) {
+            p = JSONObject(p.toString())
+            p.put("series", org.json.JSONArray().put(
+                org.json.JSONObject().put("points", p.optJSONArray("points"))
+                    .put("color", p.optString("color"))))
+        }
+        props = p
+        kind = p.optString("chartType", "line")
+        android.util.Log.i("ChartDbg", "load kind=$kind sections=${p.optJSONArray("sections")?.length()} points=${p.optJSONArray("points")?.length()} series=${p.optJSONArray("series")?.length()}")
         invalidate()
     }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        val p1 = parent as? android.view.ViewGroup
+        val p2 = p1?.parent as? android.view.ViewGroup
+        android.util.Log.i("ChartDbg", "onMeasure parent=${p1?.javaClass?.simpleName}(<${p1?.width}x${p1?.height}>) grand=${p2?.javaClass?.simpleName}(<${p2?.width}x${p2?.height}>)")
         // График занимает отведённую площадь: EXACTLY/AT_MOST → весь spec
         // (fill), UNSPECIFIED → дефолт 300×170dp как типовая карточка.
         val defW = dp(300f).toInt(); val defH = dp(170f).toInt()
@@ -124,6 +139,20 @@ class ChartView(context: Context) : View(context) {
                     path.cubicTo((x0 + x1) / 2f, y0, (x0 + x1) / 2f, y1, x1, y1)
                 }
             } else for (k in 1 until pts.size) path.lineTo(px(k), py(pts[k]))
+            // fill:true — заливка под кривой (stocks/crypto sparkline).
+            if (props.optBoolean("fill", false)) {
+                val fillPath = Path(path)
+                fillPath.lineTo(px(pts.size - 1), h - padB)
+                fillPath.lineTo(px(0), h - padB)
+                fillPath.close()
+                val fp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    shader = LinearGradient(0f, padT, 0f, h - padB,
+                        color and 0x66FFFFFF, color and 0x00FFFFFF,
+                        Shader.TileMode.CLAMP)
+                }
+                canvas.drawPath(fillPath, fp)
+            }
             canvas.drawPath(path, linePaint)
             dotPaint.color = color
             for (k in pts.indices) canvas.drawCircle(px(k), py(pts[k]), dp(2.6f), dotPaint)
@@ -163,6 +192,9 @@ class ChartView(context: Context) : View(context) {
     }
 
     private fun drawPie(canvas: Canvas, w: Float, h: Float) {
+        android.util.Log.i("ChartDbg", "drawPie w=$w h=$h clip=${canvas.clipBounds} sections=${props.optJSONArray("sections")?.length()}")
+        val dbg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.RED }
+        canvas.drawRect(0f, 0f, 40f, 40f, dbg)
         val sections = props.optJSONArray("sections") ?: return
         if (sections.length() == 0) return
         val vals = (0 until sections.length()).mapNotNull { sections.optJSONObject(it)?.optDouble("value")?.toFloat() }
@@ -178,6 +210,17 @@ class ChartView(context: Context) : View(context) {
             fillPaint.color = color(s.optString("color"), i)
             canvas.drawArc(rect, start + gap / 2f, (sweep - gap).coerceAtLeast(1f), true, fillPaint)
             start += sweep
+        }
+        // centerSpaceRadius — кольцо (pomodoro): круг «дырки» по центру.
+        val hole = props.optDouble("centerSpaceRadius", 0.0)
+        if (hole > 0) {
+            val hp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = try { Color.parseColor(
+                    props.optString("centerColor", "#0F172A").let { if (it.startsWith("#")) it else "#$it" })
+                } catch (_: Exception) { Color.parseColor("#0F172A") }
+            }
+            canvas.drawCircle(w / 2f, h / 2f, dp(hole.toFloat()), hp)
         }
     }
 

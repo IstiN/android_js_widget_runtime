@@ -220,6 +220,7 @@ class NativeRenderer(
     // ---------- создание views (типы seed'ов; остальное — fallback) ----------
 
     private fun inflate(node: JsNode): View {
+        android.util.Log.i("InfDbg", "type=${node.type} w=${node.props.opt("width")} h=${node.props.opt("height")}")
         val view = createView(node.type)
         view.setTag(R.id.jsr_node_id, node.nodeId)
         views[node.nodeId] = view
@@ -234,8 +235,14 @@ class NativeRenderer(
         NodeMapperRegistry.factories[type]?.invoke(context) ?: fallbackCard(type)
 
     private fun attachChildren(view: View, node: JsNode) {
-        node.children.forEachIndexed { i, child ->
+        for ((i, child) in node.children.withIndex()) {
             val childView = inflate(child)
+            // drawer: ребёнок 0 — панель (drawer-проп), остальные — тело.
+            if (view is M3Nodes.DrawerView && i == 0) {
+                view.panel.addView(childView, FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                continue
+            }
             attach(view, childView)
             applyChildMargin(child, childView)
             applySpacing(view, node, childView, i)
@@ -268,14 +275,32 @@ class NativeRenderer(
         // Локальная сборка (GT-P7510): обёртки контракта (padding/gestureDetector/
         // expanded/opacity/sizedBox) передают ограничения ребёнку — MATCH/MATCH,
         // а не wrap. Иначе кнопки калькулятора сжимались в узкие таблетки.
-        FillLayout::class.java to { v, child -> (v as FrameLayout).addView(child, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) },
+        FillLayout::class.java to { v, child ->
+            // Явные размеры ребёнка (sizedBox/video height/ webView height)
+            // священны — не перетираем их MATCH'ем.
+            val lp = child.layoutParams
+            if (lp != null && lp.width > 0 && lp.height > 0) {
+                (v as FrameLayout).addView(child)
+            } else {
+                (v as FrameLayout).addView(child, FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            }
+        },
         ViewGroup::class.java to { v, child ->
             // Дети списка — TIGHT ширина (Flutter-семантика вертикального
             // списка: cross-axis constraints tight).
             if (v.tag == "jsr-list-column") {
-                (v as LinearLayout).addView(child, LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                // Ребёнок с ОБА измерениями, заданными в пропсах (sizedBox,
+                // container size, chart) — сохраняем его собственные params,
+                // иначе tight MATCH/WRAP перетирает размер ноды.
+                val lp = child.layoutParams
+                android.util.Log.i("AttachDbg", "list-child ${child.javaClass.simpleName} lp=${lp?.width}x${lp?.height} tag=${child.tag}")
+                if (lp != null && lp.width > 0 && lp.height > 0) {
+                    (v as LinearLayout).addView(child)
+                } else {
+                    (v as LinearLayout).addView(child, LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                }
             // expanded внутри LinearLayout — weight 1 (flex, дефолт 1).
             } else if (v is LinearLayout && child.tag == "jsr-expanded") {
                 val horizontal = v.orientation == LinearLayout.HORIZONTAL

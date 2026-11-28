@@ -58,6 +58,8 @@ android {
 dependencies {
     // Секреты: EncryptedSharedPreferences (issue #3)
     implementation("androidx.security:security-crypto:1.1.0")
+    // Нода `map`: OSM-тайлы без API-ключа (локальная сборка GT-P7510).
+    implementation("org.osmdroid:osmdroid-android:6.1.20")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.18.1")

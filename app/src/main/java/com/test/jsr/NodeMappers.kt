@@ -71,6 +71,15 @@ internal object LayoutMapper : NodeMapper {
         "column" to { c: Context -> LinearLayout(c).apply { orientation = LinearLayout.VERTICAL } },
         "row" to { c: Context -> LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL } },
         "stack" to { c: Context -> FillLayout(c) },
+        // Нативные иконки/позиционирование/aspectRatio (волна 4).
+        "icon" to { c: Context -> IconView(c) },
+        "iconButton" to { c: Context -> IconButtonView(c) },
+        "animatedPositioned" to { c: Context -> AnimatedPositionedView(c) },
+        "aspectRatio" to { c: Context -> AspectRatioLayout(c) },
+        // clipRRect — скруглённое отсечение (webview-виджет заворачивает
+        // webView в него; fallback-карточка перекрывала ребёнка).
+        "clipRRect" to { c: Context -> FillLayout(c) },
+        "clipRect" to { c: Context -> FillLayout(c) }, // алиас без скруглений
         "padding" to { c: Context -> FillLayout(c) },
         "sizedBox" to { c: Context -> FillLayout(c) },
         "spacer" to { c: Context -> View(c) },
@@ -105,7 +114,9 @@ internal object LayoutMapper : NodeMapper {
 
     override val configure = mapOf(
         "sizedBox" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
-            v.layoutParams = ViewGroup.LayoutParams(NodeProps.pxOf(n.props, "width"), NodeProps.pxOf(n.props, "height"))
+            val wpx = NodeProps.pxOf(n.props, "width"); val hpx = NodeProps.pxOf(n.props, "height")
+            android.util.Log.i("SbDbg", "sizedBox ${wpx}x${hpx} raw=${n.props.opt("width")}x${n.props.opt("height")}")
+            v.layoutParams = FrameLayout.LayoutParams(wpx, hpx)
         },
         "padding" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
             val ins = NodeProps.boxInset(n.props, "padding")
@@ -126,9 +137,9 @@ internal object LayoutMapper : NodeMapper {
             val h = NodeProps.pxOf(n.props, "height")
             if (w > 0 || h > 0) {
                 // configure вызывается до attach — layoutParams может быть null.
-                val lp = v.layoutParams ?: ViewGroup.LayoutParams(
+                val lp = v.layoutParams ?: FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                v.layoutParams = ViewGroup.LayoutParams(
+                v.layoutParams = FrameLayout.LayoutParams(
                     if (w > 0) w else lp.width,
                     if (h > 0) h else lp.height)
             }
@@ -205,7 +216,7 @@ internal object TextMapper : NodeMapper {
         },
         "divider" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
             val thickness = NodeProps.pxOf(n.props, "thickness").coerceAtLeast(1)
-            val lp = v.layoutParams ?: ViewGroup.LayoutParams(-2, thickness)
+            val lp = v.layoutParams ?: FrameLayout.LayoutParams(-2, thickness)
             lp.height = thickness
             v.layoutParams = lp
             val color = n.props.optString("color")
@@ -372,11 +383,70 @@ internal object MaterialMapper : NodeMapper {
         "banner" to { c: Context -> LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; addView(TextView(c)) } },
         "popupMenu" to { c: Context -> TextView(c) },
         "tabBar" to { c: Context -> TextView(c) },
+        // Волна 4: недостающие M3-ноды (m3-showcase раскрылся полностью).
+        "drawer" to { c: Context -> M3Nodes.drawerFactory(c) },
+        "navigationBar" to { c: Context -> LinearLayout(c).apply { orientation = LinearLayout.VERTICAL } },
+        "navigationRail" to { c: Context -> LinearLayout(c).apply { orientation = LinearLayout.VERTICAL } },
+        "segmentedButton" to { c: Context -> LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL } },
+        "searchBar" to { c: Context -> LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL } },
+        "bottomAppBar" to { c: Context -> LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL } },
+        "carousel" to { c: Context -> FillLayout(c) },
+        "dialog" to { c: Context -> FillLayout(c) },
+        "bottomSheet" to { c: Context -> FillLayout(c) },
+        "snackBar" to { c: Context -> FillLayout(c) },
+        "datePicker" to { c: Context -> FillLayout(c) },
+        "timePicker" to { c: Context -> FillLayout(c) },
     )
 
     override val configure = mapOf(
+        "drawer" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
+            M3Nodes.configureDrawer(v, n)
+        },
+        "navigationBar" to { v: View, n: JsNode, sink: NativeRenderer.EventSink ->
+            M3Nodes.destinationsRow(v, n, vertical = false, sink)
+        },
+        "navigationRail" to { v: View, n: JsNode, sink: NativeRenderer.EventSink ->
+            M3Nodes.destinationsRow(v, n, vertical = true, sink)
+        },
+        "segmentedButton" to { v: View, n: JsNode, sink: NativeRenderer.EventSink ->
+            M3Nodes.segmentedButton(v, n, sink)
+        },
+        "searchBar" to { v: View, n: JsNode, sink: NativeRenderer.EventSink ->
+            M3Nodes.searchBar(v, n, sink)
+        },
+        "bottomAppBar" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
+            M3Nodes.bottomAppBar(v, n)
+        },
+        "carousel" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
+            M3Nodes.carousel(v, n)
+        },
+        "dialog" to { v: View, n: JsNode, sink: NativeRenderer.EventSink ->
+            M3Nodes.showDialog(v, n, sink)
+        },
+        "bottomSheet" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
+            M3Nodes.showBottomSheet(v, n)
+        },
+        "snackBar" to { v: View, n: JsNode, sink: NativeRenderer.EventSink ->
+            M3Nodes.showSnackBar(v, n, sink)
+        },
+        "datePicker" to { v: View, n: JsNode, sink: NativeRenderer.EventSink ->
+            M3Nodes.showDatePicker(v, n, sink)
+        },
+        "timePicker" to { v: View, n: JsNode, sink: NativeRenderer.EventSink ->
+            M3Nodes.showTimePicker(v, n, sink)
+        },
         "appBar" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
-            labelAt(v as ViewGroup, 0).text = n.props.optString("title")
+            val bar = v as ViewGroup
+            // Scaffold-семантика: drawer в дереве → автоматический hamburger.
+            val drawer = M3Nodes.currentDrawer
+            if (drawer != null && bar.getChildAt(0) !is IconView) {
+                val burger = IconView(bar.context).apply { setIcon("menu", null, 24 * bar.context.resources.displayMetrics.density.toInt()) }
+                burger.setPadding(0, 0, NodeProps.dp(12f).toInt(), 0)
+                burger.setOnClickListener { drawer.open() }
+                bar.addView(burger, 0)
+            }
+            val titleIdx = if (bar.getChildAt(0) is IconView) 1 else 0
+            labelAt(bar, titleIdx).text = n.props.optString("title")
             val color = n.props.optString("color")
             if (color.isNotEmpty()) v.setBackgroundColor(parseColor(color))
         },
@@ -423,7 +493,7 @@ internal object EffectsMapper : NodeMapper {
             val w = NodeProps.pxOf(n.props, "width")
             val h = NodeProps.pxOf(n.props, "height")
             if (w > 0 || h > 0) {
-                v.layoutParams = ViewGroup.LayoutParams(
+                v.layoutParams = FrameLayout.LayoutParams(
                     if (w > 0) w else ViewGroup.LayoutParams.WRAP_CONTENT,
                     if (h > 0) h else ViewGroup.LayoutParams.WRAP_CONTENT)
             }
@@ -433,7 +503,7 @@ internal object EffectsMapper : NodeMapper {
             // расширяется в constraints родителя), если не задан явный размер.
             val w = NodeProps.pxOf(n.props, "width")
             val h = NodeProps.pxOf(n.props, "height")
-            v.layoutParams = ViewGroup.LayoutParams(
+            v.layoutParams = FrameLayout.LayoutParams(
                 if (w > 0) w else ViewGroup.LayoutParams.MATCH_PARENT,
                 if (h > 0) h else ViewGroup.LayoutParams.MATCH_PARENT)
             (v as ChartView).load(n.props)
@@ -441,7 +511,7 @@ internal object EffectsMapper : NodeMapper {
         "flChart" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
             val w = NodeProps.pxOf(n.props, "width")
             val h = NodeProps.pxOf(n.props, "height")
-            v.layoutParams = ViewGroup.LayoutParams(
+            v.layoutParams = FrameLayout.LayoutParams(
                 if (w > 0) w else ViewGroup.LayoutParams.MATCH_PARENT,
                 if (h > 0) h else ViewGroup.LayoutParams.MATCH_PARENT)
             (v as ChartView).load(n.props)
@@ -464,7 +534,7 @@ internal object DrawMapper : NodeMapper {
         "circle" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
             val size = NodeProps.pxOf(n.props, "size").coerceAtLeast(1)
             v.background = roundDrawable(fillOr(n.props, "#6366F1"), size / 2f)
-            v.layoutParams = ViewGroup.LayoutParams(size, size)
+            v.layoutParams = FrameLayout.LayoutParams(size, size)
         },
     )
 }
@@ -484,7 +554,61 @@ internal object HostContractMapper : NodeMapper {
         "audio_player" to { c: Context -> HostContractView(c) },
     )
 
-    override val configure: Map<String, (View, JsNode, NativeRenderer.EventSink) -> Unit> = emptyMap()
+    override val configure: Map<String, (View, JsNode, NativeRenderer.EventSink) -> Unit> = mapOf(
+        "webView" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
+            MediaNodes.configureWebView(v, n)
+        },
+        "video" to { v: View, n: JsNode, sink: NativeRenderer.EventSink ->
+            MediaNodes.configureVideo(v, n, sink)
+        },
+        "map" to { v: View, n: JsNode, sink: NativeRenderer.EventSink ->
+            MediaNodes.configureMap(v, n, sink)
+        },
+        "audio_player" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
+            MediaNodes.configureAudio(v, n)
+        },
+        "aspectRatio" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
+            (v as AspectRatioLayout).ratio =
+                n.props.optDouble("aspectRatio", 1.7777).toFloat().coerceIn(0.2f, 8f)
+        },
+        "animatedPositioned" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
+            (v as AnimatedPositionedView).apply(n)
+        },
+        "icon" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
+            (v as IconView).setIcon(
+                n.props.optString("icon", n.props.optString("name")),
+                n.props.optString("color"),
+                NodeProps.pxOf(n.props, "size").takeIf { it > 0 }
+                    ?: NodeProps.dp(20f).toInt())
+        },
+        "clipRRect" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
+            val r = NodeProps.pxOf(n.props, "radius").takeIf { it > 0 }
+                ?: (n.props.optJSONObject("borderRadius")?.let { br ->
+                    (br.optDouble("x", br.optDouble("all", 0.0)) * v.resources.displayMetrics.density).toInt()
+                } ?: NodeProps.dp(12f).toInt())
+            v.clipToOutline = true
+            v.outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, r.toFloat())
+                }
+            }
+        },
+        "clipRect" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
+            v.clipToOutline = true
+        },
+        "iconButton" to { v: View, n: JsNode, sink: NativeRenderer.EventSink ->
+            val b = v as IconButtonView
+            b.glyph.setIcon(
+                n.props.optString("icon", n.props.optString("name")),
+                n.props.optString("color"),
+                NodeProps.pxOf(n.props, "size").takeIf { it > 0 }
+                    ?: NodeProps.dp(22f).toInt())
+            val action = n.props.optString("onTap", n.props.optString("onPressed"))
+            b.setOnClickListener {
+                if (action.isNotEmpty()) sink.onAction(action, "{}")
+            }
+        },
+    )
 }
 
 /** Registry: every node type of the inventory resolves here (no renderer `when`). */
@@ -687,7 +811,7 @@ private fun fillBackground(v: View, props: JSONObject) {
 private fun sizeOf(v: View, props: JSONObject, wKey: String, hKey: String) {
     val w = NodeProps.pxOf(props, wKey)
     val h = NodeProps.pxOf(props, hKey)
-    if (NodeProps.hasSize(w, h)) v.layoutParams = ViewGroup.LayoutParams(w.coerceAtLeast(1), h.coerceAtLeast(1))
+    if (NodeProps.hasSize(w, h)) v.layoutParams = FrameLayout.LayoutParams(w.coerceAtLeast(1), h.coerceAtLeast(1))
 }
 
 private fun roundOf(background: android.graphics.drawable.Drawable?): GradientDrawable? =
