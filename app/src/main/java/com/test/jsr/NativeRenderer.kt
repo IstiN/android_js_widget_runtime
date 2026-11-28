@@ -279,8 +279,12 @@ class NativeRenderer(
             // expanded внутри LinearLayout — weight 1 (flex, дефолт 1).
             } else if (v is LinearLayout && child.tag == "jsr-expanded") {
                 val horizontal = v.orientation == LinearLayout.HORIZONTAL
+                // Горизонтальная строка WRAP-высоты: MATCH_PARENT-высота у
+                // weight-ячейки измеряется в 0 (UNSPECIFIED spec) → контент
+                // обрезается по высоте строки; WRAP соответствует Flutter
+                // (высота строки = самый высокий ребёнок).
                 v.addView(child, if (horizontal)
-                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 else
                     LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
             // textAlign:'center' — ширину по родителю, гравитация центрует.

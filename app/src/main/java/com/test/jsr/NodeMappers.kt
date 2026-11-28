@@ -94,6 +94,13 @@ internal object LayoutMapper : NodeMapper {
         // gridView (локальная сборка): вертикальная колонка — предсказуемая
         // раскладка карточек на всю ширину; GridLayout схлопывал ячейки.
         "gridView" to { c: Context -> LinearLayout(c).apply { orientation = LinearLayout.VERTICAL } },
+        // Нативный SVG-рендер иконок (подмножество контракта: path/circle/
+        // line/rect/polyline/polygon + stroke/fill атрибуты).
+        "svg" to { c: Context -> SvgView(c) },
+        // chart — каноническое имя; flChart — исторический алиас примеров
+        // (флаттер мапит его на fl_chart, здесь — Canvas-реализация).
+        "chart" to { c: Context -> ChartView(c) },
+        "flChart" to { c: Context -> ChartView(c) },
     )
 
     override val configure = mapOf(
@@ -113,20 +120,24 @@ internal object LayoutMapper : NodeMapper {
             }
             val ins = NodeProps.boxInset(n.props, "padding")
             if (ins.any { it > 0 }) v.setPadding(ins[0], ins[1], ins[2], ins[3])
+            // width/height у контейнера = явные ограничения (Flutter-семантика),
+            // раньше молча терялись и контейнер схлопывался в контент.
+            val w = NodeProps.pxOf(n.props, "width")
+            val h = NodeProps.pxOf(n.props, "height")
+            if (w > 0 || h > 0) {
+                // configure вызывается до attach — layoutParams может быть null.
+                val lp = v.layoutParams ?: ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                v.layoutParams = ViewGroup.LayoutParams(
+                    if (w > 0) w else lp.width,
+                    if (h > 0) h else lp.height)
+            }
         },
         "expanded" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
             v.tag = "jsr-expanded"
         },
         "animatedContainer" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
-            val decor = n.props.optJSONObject("decoration")
-            val color = decor?.optString("color") ?: ""
-            if (color.isNotEmpty()) {
-                val r = decor?.optDouble("borderRadius", -1.0) ?: -1.0
-                v.background = roundDrawable(color,
-                    if (r < 0) -1f else NodeProps.dp(r.toFloat()).toFloat())
-            }
-            val ins = NodeProps.boxInset(n.props, "padding")
-            if (ins.any { it > 0 }) v.setPadding(ins[0], ins[1], ins[2], ins[3])
+            Animators.animateContainer(v, n)
         },
         "card" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
             val color = NodeProps.decorationColor(n.props).ifEmpty { n.props.optString("color") }
@@ -330,6 +341,23 @@ internal object ListMapper : NodeMapper {
     )
 
     override val configure = mapOf(
+        // scroll/listView: padding контракта → insets скроллера
+        // (clipToPadding=false — контент прокручивается «сквозь» паддинг,
+        // как во Flutter-списке).
+        "scroll" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
+            val ins = NodeProps.boxInset(n.props, "padding")
+            if (ins.any { it > 0 }) {
+                v.setPadding(ins[0], ins[1], ins[2], ins[3])
+                (v as android.view.ViewGroup).clipToPadding = false
+            }
+        },
+        "listView" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
+            val ins = NodeProps.boxInset(n.props, "padding")
+            if (ins.any { it > 0 }) {
+                v.setPadding(ins[0], ins[1], ins[2], ins[3])
+                (v as android.view.ViewGroup).clipToPadding = false
+            }
+        },
         "listTile" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
             val g = v as ViewGroup
             labelAt(g, 0).text = NodeProps.tileTitle(n.props)
@@ -387,7 +415,36 @@ internal object EffectsMapper : NodeMapper {
             v.alpha = NodeProps.clampedAlpha(n.props)
         },
         "animatedOpacity" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
-            v.alpha = NodeProps.clampedAlpha(n.props)
+            Animators.animateOpacity(v, n)
+        },
+        "svg" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
+            val data = n.props.optString("data")
+            if (data.isNotEmpty()) (v as SvgView).load(data)
+            val w = NodeProps.pxOf(n.props, "width")
+            val h = NodeProps.pxOf(n.props, "height")
+            if (w > 0 || h > 0) {
+                v.layoutParams = ViewGroup.LayoutParams(
+                    if (w > 0) w else ViewGroup.LayoutParams.WRAP_CONTENT,
+                    if (h > 0) h else ViewGroup.LayoutParams.WRAP_CONTENT)
+            }
+        },
+        "chart" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
+            // График всегда тянется на отведённую площадь (Flutter: chart
+            // расширяется в constraints родителя), если не задан явный размер.
+            val w = NodeProps.pxOf(n.props, "width")
+            val h = NodeProps.pxOf(n.props, "height")
+            v.layoutParams = ViewGroup.LayoutParams(
+                if (w > 0) w else ViewGroup.LayoutParams.MATCH_PARENT,
+                if (h > 0) h else ViewGroup.LayoutParams.MATCH_PARENT)
+            (v as ChartView).load(n.props)
+        },
+        "flChart" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
+            val w = NodeProps.pxOf(n.props, "width")
+            val h = NodeProps.pxOf(n.props, "height")
+            v.layoutParams = ViewGroup.LayoutParams(
+                if (w > 0) w else ViewGroup.LayoutParams.MATCH_PARENT,
+                if (h > 0) h else ViewGroup.LayoutParams.MATCH_PARENT)
+            (v as ChartView).load(n.props)
         },
     )
 }
@@ -636,7 +693,7 @@ private fun sizeOf(v: View, props: JSONObject, wKey: String, hKey: String) {
 private fun roundOf(background: android.graphics.drawable.Drawable?): GradientDrawable? =
     background as? GradientDrawable
 
-private fun roundDrawable(hex: String, radiusPx: Float): GradientDrawable =
+internal fun roundDrawable(hex: String, radiusPx: Float): GradientDrawable =
     GradientDrawable().apply {
         setColor(parseColor(hex))
         cornerRadius = radiusPx.coerceAtLeast(0f)
