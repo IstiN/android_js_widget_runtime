@@ -5,7 +5,10 @@ import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.text.TextPaint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
@@ -400,5 +403,56 @@ internal object M3Nodes {
             }
             dlg.show()
         }
+    }
+}
+
+// ---------- Волна 5: надёжные замены темо-зависимым виджетам ----------
+
+/**
+ * Радио с явной отрисовкой (тёмная палитра jsr): тонкие нативные RadioButton
+ * терялись на тёмных карточках (light-инсеты темы на DeviceDefault).
+ */
+class RadioView(context: Context) : LinearLayout(context) {
+    var label: String = ""
+        set(v) { field = v; dot.contentDescription = v; tv.text = v }
+    var checked: Boolean = false
+        set(v) { field = v; restyle() }
+    var action: String? = null
+    var onPick: ((String, String) -> Unit)? = null
+    var value: String = ""
+
+    private val dot = View(context)
+    private val tv = TextView(context)
+
+    init {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        val d = resources.displayMetrics.density
+        val lp = LinearLayout.LayoutParams((20 * d).toInt(), (20 * d).toInt())
+        lp.rightMargin = (10 * d).toInt()
+        addView(dot, lp)
+        addView(tv, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        tv.setTextColor(Color.parseColor("#E2E8F0"))
+        tv.textSize = 14f
+        minimumHeight = (40 * d).toInt()
+        setPadding((4 * d).toInt(), (8 * d).toInt(), (8 * d).toInt(), (8 * d).toInt())
+        isClickable = true
+        restyle()
+    }
+
+    private fun restyle() {
+        val d = resources.displayMetrics.density
+        dot.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setStroke((2 * d).toInt(), Color.parseColor(if (checked) "#818CF8" else "#64748B"))
+            setColor(if (checked) Color.parseColor("#818CF8") else Color.TRANSPARENT)
+        }
+    }
+
+    fun pick() {
+        checked = true
+        val a = action; val cb = onPick
+        if (a != null && cb != null) cb(a, value)
     }
 }

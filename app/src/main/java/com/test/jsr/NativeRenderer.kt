@@ -220,7 +220,6 @@ class NativeRenderer(
     // ---------- создание views (типы seed'ов; остальное — fallback) ----------
 
     private fun inflate(node: JsNode): View {
-        android.util.Log.i("InfDbg", "type=${node.type} w=${node.props.opt("width")} h=${node.props.opt("height")}")
         val view = createView(node.type)
         view.setTag(R.id.jsr_node_id, node.nodeId)
         views[node.nodeId] = view
@@ -294,7 +293,6 @@ class NativeRenderer(
                 // container size, chart) — сохраняем его собственные params,
                 // иначе tight MATCH/WRAP перетирает размер ноды.
                 val lp = child.layoutParams
-                android.util.Log.i("AttachDbg", "list-child ${child.javaClass.simpleName} lp=${lp?.width}x${lp?.height} tag=${child.tag}")
                 if (lp != null && lp.width > 0 && lp.height > 0) {
                     (v as LinearLayout).addView(child)
                 } else {
@@ -355,9 +353,12 @@ class NativeRenderer(
     }
 
     private fun centerChild(fl: FrameLayout, child: View) {
-        fl.addView(child, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        // Flutter Center: ребёнок меряется в loose constraints — явные размеры
+        // (sizedBox/chart/video) сохраняются, остальное WRAP по контенту.
+        val lp = child.layoutParams
+        val w = lp?.width ?: ViewGroup.LayoutParams.WRAP_CONTENT
+        val h = lp?.height ?: ViewGroup.LayoutParams.WRAP_CONTENT
+        fl.addView(child, FrameLayout.LayoutParams(w, h, Gravity.CENTER))
     }
 
     private fun applySpacing(view: View, node: JsNode, child: View, index: Int) {

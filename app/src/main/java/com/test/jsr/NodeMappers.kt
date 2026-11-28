@@ -99,10 +99,10 @@ internal object LayoutMapper : NodeMapper {
         // Локальная сборка (GT-P7510): safeArea — прозрачная обёртка контракта
         // (падения insets на планшете нет), wrap — упрощённо однострочный ряд.
         "safeArea" to { c: Context -> FillLayout(c) },
-        "wrap" to { c: Context -> LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL } },
+        "wrap" to { c: Context -> FlowWrapView(c) },
         // gridView (локальная сборка): вертикальная колонка — предсказуемая
         // раскладка карточек на всю ширину; GridLayout схлопывал ячейки.
-        "gridView" to { c: Context -> LinearLayout(c).apply { orientation = LinearLayout.VERTICAL } },
+        "gridView" to { c: Context -> GridFlowView(c) },
         // Нативный SVG-рендер иконок (подмножество контракта: path/circle/
         // line/rect/polyline/polygon + stroke/fill атрибуты).
         "svg" to { c: Context -> SvgView(c) },
@@ -115,7 +115,6 @@ internal object LayoutMapper : NodeMapper {
     override val configure = mapOf(
         "sizedBox" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
             val wpx = NodeProps.pxOf(n.props, "width"); val hpx = NodeProps.pxOf(n.props, "height")
-            android.util.Log.i("SbDbg", "sizedBox ${wpx}x${hpx} raw=${n.props.opt("width")}x${n.props.opt("height")}")
             v.layoutParams = FrameLayout.LayoutParams(wpx, hpx)
         },
         "padding" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
@@ -247,7 +246,7 @@ internal object InputMapper : NodeMapper {
         "switch" to { c: Context -> Switch(c) },
         "slider" to { c: Context -> SeekBar(c) },
         "dropdown" to { c: Context -> Spinner(c) },
-        "radio" to { c: Context -> RadioButton(c) },
+        "radio" to { c: Context -> RadioView(c) },
         "gestureDetector" to { c: Context -> FillLayout(c).apply { isClickable = true } },
         "inkWell" to { c: Context -> FillLayout(c).apply { isClickable = true } },
     )
@@ -319,17 +318,16 @@ internal object InputMapper : NodeMapper {
             }
         },
         "radio" to { v: View, n: JsNode, sink: NativeRenderer.EventSink ->
-            val rb = v as RadioButton
-            rb.text = NodeProps.textOf(n.props)
-            rb.emitSuppressed = true
-            rb.isChecked = NodeProps.radioChecked(n.props)
-            rb.emitSuppressed = false
-            val action = changeAction(n)
-            if (action != null) rb.setOnCheckedChangeListener { _, _ ->
-                if (rb.emitSuppressed) return@setOnCheckedChangeListener
+            val rb = v as RadioView
+            rb.label = NodeProps.textOf(n.props).ifEmpty { n.props.optString("label") }
+            rb.value = n.props.optString("value")
+            rb.checked = NodeProps.radioChecked(n.props)
+            rb.action = changeAction(n)
+            rb.onPick = { action, value ->
                 // Референс шлёт value узла (не groupValue): {'value': value}.
-                sink.onAction(action, NodeProps.valuePayload(n.props.optString("value")))
+                sink.onAction(action, NodeProps.valuePayload(value))
             }
+            rb.setOnClickListener { rb.pick() }
         },
         "gestureDetector" to { v: View, n: JsNode, sink: NativeRenderer.EventSink ->
             tapEvents(v, n, sink, "onTap", "onPressed", "onPress")
@@ -362,6 +360,21 @@ internal object ListMapper : NodeMapper {
                 (v as android.view.ViewGroup).clipToPadding = false
             }
         },
+        "gridView" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
+            val g = v as GridFlowView
+            g.crossAxisCount = n.props.optInt("crossAxisCount", 0)
+            g.maxCrossAxisExtent = NodeProps.pxOf(n.props, "maxCrossAxisExtent").toFloat()
+            g.spacingX = NodeProps.pxOf(n.props, "crossAxisSpacing").toFloat()
+            g.spacingY = NodeProps.pxOf(n.props, "mainAxisSpacing").toFloat()
+            g.aspect = n.props.optDouble("childAspectRatio", 0.0).toFloat()
+            g.requestLayout()
+        },
+        "wrap" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
+            val wv = v as FlowWrapView
+            wv.spacing = NodeProps.pxOf(n.props, "spacing").toFloat()
+            wv.runSpacing = NodeProps.pxOf(n.props, "runSpacing").toFloat()
+            wv.requestLayout()
+        },
         "listView" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
             val ins = NodeProps.boxInset(n.props, "padding")
             if (ins.any { it > 0 }) {
@@ -369,10 +382,23 @@ internal object ListMapper : NodeMapper {
                 (v as android.view.ViewGroup).clipToPadding = false
             }
         },
-        "listTile" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
+        "listTile" to { v: View, n: JsNode, sink: NativeRenderer.EventSink ->
             val g = v as ViewGroup
-            labelAt(g, 0).text = NodeProps.tileTitle(n.props)
-            labelAt(g, 1).text = NodeProps.tileSubtitle(n.props)
+            val d = g.resources.displayMetrics.density
+            val title = labelAt(g, 0)
+            title.text = NodeProps.tileTitle(n.props)
+            title.textSize = 16f
+            title.setTextColor(parseColor("#E2E8F0"))
+            title.setTypeface(null, android.graphics.Typeface.BOLD)
+            val sub = labelAt(g, 1)
+            sub.text = NodeProps.tileSubtitle(n.props)
+            sub.textSize = 13f
+            sub.setTextColor(parseColor("#94A3B8"))
+            sub.visibility = if (sub.text.isEmpty()) View.GONE else View.VISIBLE
+            g.minimumHeight = (56 * d).toInt()
+            g.setPadding((16 * d).toInt(), (10 * d).toInt(), (16 * d).toInt(), (10 * d).toInt())
+            g.isClickable = true
+            tapEvents(g, n, sink, "onTap", "onPressed", "onPress")
         },
     )
 }
@@ -492,10 +518,13 @@ internal object EffectsMapper : NodeMapper {
             if (data.isNotEmpty()) (v as SvgView).load(data)
             val w = NodeProps.pxOf(n.props, "width")
             val h = NodeProps.pxOf(n.props, "height")
-            if (w > 0 || h > 0) {
+            val side = NodeProps.pxOf(n.props, "size")
+            val fw = when { w > 0 -> w; side > 0 -> side; else -> 0 }
+            val fh = when { h > 0 -> h; side > 0 -> side; else -> 0 }
+            if (fw > 0 || fh > 0) {
                 v.layoutParams = FrameLayout.LayoutParams(
-                    if (w > 0) w else ViewGroup.LayoutParams.WRAP_CONTENT,
-                    if (h > 0) h else ViewGroup.LayoutParams.WRAP_CONTENT)
+                    if (fw > 0) fw else ViewGroup.LayoutParams.WRAP_CONTENT,
+                    if (fh > 0) fh else ViewGroup.LayoutParams.WRAP_CONTENT)
             }
         },
         "chart" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
@@ -838,3 +867,85 @@ private fun parseColor(s: String): Int = try {
 private fun dpI(d: Float): Int = (d * 1.5f).toInt()
 
 private fun dpF(d: Float): Float = d * 1.5f
+
+
+/** Настоящая сетка: crossAxisCount либо maxCrossAxisExtent, spacing, aspect. */
+internal class GridFlowView(context: Context) : ViewGroup(context) {
+    var crossAxisCount = 0
+    var maxCrossAxisExtent = 0f
+    var spacingX = 0f
+    var spacingY = 0f
+    var aspect = 0f // childAspectRatio (w/h); 0 → дефолт 1.9
+
+    private fun cols(w: Int): Int = when {
+        crossAxisCount > 0 -> crossAxisCount
+        maxCrossAxisExtent > 0 -> ((w + maxCrossAxisExtent) / (maxCrossAxisExtent + spacingX)).toInt().coerceAtLeast(1)
+        else -> 2
+    }
+
+    override fun onMeasure(ws: Int, hs: Int) {
+        val w = MeasureSpec.getSize(ws).coerceAtLeast(1)
+        val c = cols(w)
+        val asp = if (aspect > 0f) aspect else 1.9f
+        val cellW = (w - (c - 1) * spacingX) / c
+        val cellH = (cellW / asp).toInt().coerceAtLeast(1)
+        val rows = ((childCount + c - 1) / c).coerceAtLeast(1)
+        val h = (rows * cellH + (rows - 1) * spacingY).toInt()
+        setMeasuredDimension(w, h)
+        for (i in 0 until childCount) {
+            getChildAt(i).measure(
+                MeasureSpec.makeMeasureSpec(cellW.toInt(), MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(cellH.toInt(), MeasureSpec.EXACTLY))
+        }
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val w = r - l
+        val c = cols(w)
+        val asp = if (aspect > 0f) aspect else 1.9f
+        val cellW = (w - (c - 1) * spacingX) / c
+        val cellH = (cellW / asp).toInt().coerceAtLeast(1)
+        for (i in 0 until childCount) {
+            val col = i % c; val row = i / c
+            val x = (col * (cellW + spacingX)).toInt()
+            val y = (row * (cellH + spacingY)).toInt()
+            getChildAt(i).layout(x, y, x + cellW.toInt(), y + cellH.toInt())
+        }
+    }
+}
+
+/** Wrap: горизонтальный поток с переносом строк (spacing/runSpacing). */
+internal class FlowWrapView(context: Context) : ViewGroup(context) {
+    var spacing = 0f
+    var runSpacing = 0f
+
+    override fun onMeasure(ws: Int, hs: Int) {
+        val maxW = MeasureSpec.getSize(ws).coerceAtLeast(1)
+        var x = 0f; var y = 0f; var rowH = 0f
+        val looseH = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        for (i in 0 until childCount) {
+            val ch = getChildAt(i)
+            ch.measure(MeasureSpec.makeMeasureSpec(maxW, MeasureSpec.AT_MOST), looseH)
+            if (x > 0 && x + ch.measuredWidth > maxW) {
+                x = 0f; y += rowH + runSpacing; rowH = 0f
+            }
+            x += ch.measuredWidth + spacing
+            rowH = maxOf(rowH, ch.measuredHeight.toFloat())
+        }
+        setMeasuredDimension(maxW, (y + rowH).toInt().coerceAtLeast(1))
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val maxW = r - l
+        var x = 0f; var y = 0f; var rowH = 0f
+        for (i in 0 until childCount) {
+            val ch = getChildAt(i)
+            if (x > 0 && x + ch.measuredWidth > maxW) {
+                x = 0f; y += rowH + runSpacing; rowH = 0f
+            }
+            ch.layout(x.toInt(), y.toInt(), (x + ch.measuredWidth).toInt(), (y + ch.measuredHeight).toInt())
+            x += ch.measuredWidth + spacing
+            rowH = maxOf(rowH, ch.measuredHeight.toFloat())
+        }
+    }
+}

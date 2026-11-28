@@ -57,14 +57,10 @@ class ChartView(context: Context) : View(context) {
         }
         props = p
         kind = p.optString("chartType", "line")
-        android.util.Log.i("ChartDbg", "load kind=$kind sections=${p.optJSONArray("sections")?.length()} points=${p.optJSONArray("points")?.length()} series=${p.optJSONArray("series")?.length()}")
         invalidate()
     }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
-        val p1 = parent as? android.view.ViewGroup
-        val p2 = p1?.parent as? android.view.ViewGroup
-        android.util.Log.i("ChartDbg", "onMeasure parent=${p1?.javaClass?.simpleName}(<${p1?.width}x${p1?.height}>) grand=${p2?.javaClass?.simpleName}(<${p2?.width}x${p2?.height}>)")
         // График занимает отведённую площадь: EXACTLY/AT_MOST → весь spec
         // (fill), UNSPECIFIED → дефолт 300×170dp как типовая карточка.
         val defW = dp(300f).toInt(); val defH = dp(170f).toInt()
@@ -192,13 +188,19 @@ class ChartView(context: Context) : View(context) {
     }
 
     private fun drawPie(canvas: Canvas, w: Float, h: Float) {
-        android.util.Log.i("ChartDbg", "drawPie w=$w h=$h clip=${canvas.clipBounds} sections=${props.optJSONArray("sections")?.length()}")
-        val dbg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.RED }
-        canvas.drawRect(0f, 0f, 40f, 40f, dbg)
         val sections = props.optJSONArray("sections") ?: return
         if (sections.length() == 0) return
         val vals = (0 until sections.length()).mapNotNull { sections.optJSONObject(it)?.optDouble("value")?.toFloat() }
-        val total = vals.sum(); if (total <= 0f) return
+        var total = vals.sum()
+        if (total <= 0f) {
+            // Помидор до старта: remaining=0 → полное кольцо фоном (t.surfaceAlt)
+            val alt = sections.optJSONObject(sections.length() - 1)?.optString("color") ?: "#334155"
+            val d0 = min(w, h) - dp(8f)
+            val r0 = RectF((w - d0) / 2f, (h - d0) / 2f, (w + d0) / 2f, (h + d0) / 2f)
+            fillPaint.color = color(alt, 0)
+            canvas.drawArc(r0, 0f, 360f, true, fillPaint)
+        }
+        if (total <= 0f) total = 1f
         val d = min(w, h) - dp(8f)
         val rect = RectF((w - d) / 2f, (h - d) / 2f, (w + d) / 2f, (h + d) / 2f)
         val gap = dp(2f)
