@@ -323,7 +323,14 @@ class ChannelHandlers(
     /** Расширенный канал без хоста: дроп с журналом (fire-and-forget). */
     private class Scene3dCommandHandler : ChannelHandler {
         override fun handle(payload: String) {
-            Log.w(TAG, "__jsr_scene3d_command is not supported by this host")
+            val o = try { org.json.JSONObject(payload) } catch (e: Exception) { return }
+            val kind = o.optString("kind")
+            val sceneId = o.optString("sceneId")
+            if (kind.isEmpty()) return
+            val env = org.json.JSONObject()
+            env.put("sceneId", sceneId)
+            env.put("payload", o.optJSONObject("payload") ?: org.json.JSONObject())
+            SceneRegistry.dispatch(kind, sceneId, env.toString())
         }
     }
 

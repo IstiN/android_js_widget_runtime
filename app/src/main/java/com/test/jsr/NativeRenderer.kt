@@ -90,6 +90,7 @@ class NativeRenderer(
         views.clear()
         records.clear()
         rootTree = null
+        SceneRegistry.clear()
     }
 
     // Доступ для dump/driver/runner (A2b) и тестов.
@@ -140,16 +141,31 @@ class NativeRenderer(
     }
 
     private fun updateView(view: View, op: PatchOp.UpdateProps) {
-        if (view !is EditText) {
-            // Patch-путь пере-применяет mount-конфигурацию mapper'а (реестр
-            // идемпотентен) — review NativeRenderer.kt:185: без этого патч
-            // молча терял все не-текстовые props каждого типа.
+        if (view is EditText) {
+            // Печатный текст держится, пока не изменился initialValue
+            // (issue #2 п.3); полный mapper конфигурации затёр бы ввод.
+            updateInputContent(view, records[op.nodeId], op.node)
+            return
+        }
+        // Класс view обязан совпадать с фабрикой типа: patch, смена типа у
+        // узла (animation-showcase) иначе приводил LinearLayout к TextView
+        // (CCE). Разошлись — пересобираем поддерево целиком.
+        val expected = factoryClassOf(op.node.type)
+        if (expected != null && expected.isInstance(view)) {
             NodeMapperRegistry.configure[op.node.type]?.invoke(view, op.node, sink)
             return
         }
-        // Печатный текст держится, пока не изменился initialValue
-        // (issue #2 п.3); полный mapper конфигурации затёр бы ввод.
-        updateInputContent(view, records[op.nodeId], op.node)
+        replaceIn(view, PatchOp.ReplaceSubtree(op.nodeId, op.node))
+    }
+
+    private val factoryClasses = HashMap<String, Class<out View>>()
+
+    private fun factoryClassOf(type: String): Class<out View>? {
+        if (type.isEmpty()) return null
+        return factoryClasses.getOrPut(type) {
+            NodeMapperRegistry.factories[type]?.invoke(context)?.javaClass
+                ?: android.view.View::class.java
+        }
     }
 
     private fun applyInsert(op: PatchOp.InsertChild) {
@@ -390,6 +406,18 @@ class NativeRenderer(
         val w = lp?.width ?: ViewGroup.LayoutParams.WRAP_CONTENT
         val h = lp?.height ?: ViewGroup.LayoutParams.WRAP_CONTENT
         fl.addView(child, FrameLayout.LayoutParams(w, h, Gravity.CENTER))
+        // Flutter-loose constraints: WRAP-ребёнок Center'а меряется независимо,
+        // но вертикальный LinearLayout меряет MATCH-детей по ТЕКУЩЕЙ self-width
+        // (=0 при WRAP) → EXACTLY(0) → невидимый «25:00» в pomodoro. Дети
+        // center-child'а уже на месте (attachChildren рекурсивен) — расслабляем.
+        if (w == ViewGroup.LayoutParams.WRAP_CONTENT && child is ViewGroup) {
+            for (i in 0 until child.childCount) {
+                val clp = child.getChildAt(i).layoutParams as? LinearLayout.LayoutParams ?: continue
+                if (clp.width == ViewGroup.LayoutParams.MATCH_PARENT || clp.width == 0) {
+                    clp.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                }
+            }
+        }
     }
 
     private fun applySpacing(view: View, node: JsNode, child: View, index: Int) {

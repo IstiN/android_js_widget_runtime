@@ -575,7 +575,7 @@ internal object HostContractMapper : NodeMapper {
     override val factories = mapOf(
         "webView" to { c: Context -> HostContractView(c) },
         "three" to { c: Context -> HostContractView(c) },
-        "scene3d" to { c: Context -> HostContractView(c) },
+        "scene3d" to Scene3dMapper.factory,
         "voxel" to { c: Context -> HostContractView(c) },
         "map" to { c: Context -> HostContractView(c) },
         "video" to { c: Context -> HostContractView(c) },
@@ -592,6 +592,9 @@ internal object HostContractMapper : NodeMapper {
         },
         "map" to { v: View, n: JsNode, sink: NativeRenderer.EventSink ->
             MediaNodes.configureMap(v, n, sink)
+        },
+        "scene3d" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
+            Scene3dMapper.configure(v, n)
         },
         "audio_player" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
             MediaNodes.configureAudio(v, n)

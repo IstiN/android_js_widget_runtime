@@ -3,9 +3,10 @@
 // URL bar + presets + a message log fed by the page→widget bridge.
 (function() {
   var PRESETS = [
-    { title: 'example.com', url: 'https://example.com' },
-    { title: 'Wikipedia', url: 'https://en.wikipedia.org' },
-    { title: 'OpenStreetMap', url: 'https://www.openstreetmap.org/export/embed.html?bbox=-0.13,51.49,-0.09,51.52' }
+    { title: 'info.cern.ch', url: 'http://info.cern.ch' },
+    { title: 'example.com', url: 'http://example.com' },
+    { title: 'Wikipedia', url: 'https://en.wikipedia.org/wiki/Main_Page' },
+    { title: 'OpenStreetMap', url: 'http://www.openstreetmap.org/export/embed.html?bbox=-0.13,51.49,-0.09,51.52' }
   ];
 
   var state = {

@@ -119,6 +119,11 @@ internal object M3Nodes {
 
     fun destinationsRow(v: View, n: JsNode, vertical: Boolean, sink: NativeRenderer.EventSink) {
         val box = v as LinearLayout
+        // Фабрика создаёт VERTICAL по умолчанию; горизонтальная полоса иначе
+        // держит детей weight-ширины в вертикальном родителе → width=0,
+        // высота полосы 342px съедала экран (m3-showcase scroll = остаток).
+        box.orientation = if (vertical) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        box.gravity = Gravity.CENTER_VERTICAL
         box.removeAllViews()
         val selected = n.props.optInt("selectedIndex", -1)
         val destinations = n.props.optJSONArray("destinations")

@@ -217,8 +217,6 @@ class GalleryActivity : Activity(), HostSinks, NativeRenderer.EventSink {
                 // ширине экрана (compact < 600dp), до normalize. Контракт
                 // обещает выбор без JS round trip.
                 renderer.render(JsWidgetTree.normalize(resolveAdaptive(tree)))
-                // Синхронно ДО ближайшего layout-прохода: post{} проигрывает
-                // гонку measure (audio Play → patch → CCE в measureVertical).
                 renderer.sanitizeLayoutParams(root)
             } catch (e: Exception) {
                 Log.e(TAG, "render error: $e", e)

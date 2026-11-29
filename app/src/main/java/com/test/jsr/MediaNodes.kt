@@ -7,6 +7,7 @@ import android.content.ContextWrapper
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Handler
+import android.graphics.drawable.GradientDrawable
 import android.os.Looper
 import android.view.Gravity
 import android.view.View
@@ -86,6 +87,9 @@ internal object MediaNodes {
         var video = slot.getChildAt(0) as? VideoView
         if (video == null) {
             video = VideoView(slot.context).apply {
+                // SurfaceView рисуется ПОД окном: непрозрачный фон слота
+                // закрывал картинку (кадра не было ни в 720p, ни в 360p).
+                setZOrderOnTop(true)
                 layoutParams = FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
                     Gravity.CENTER)
@@ -106,12 +110,33 @@ internal object MediaNodes {
                 }
             }
             slot.addView(video)
+            // controls:true — нативные кнопки Play/Pause/скраба поверх слота
+            // (JS-сторона контролов для видео не рисует).
+            if (n.props.optBoolean("controls", false)) {
+                val mc = android.widget.MediaController(slot.context)
+                mc.setAnchorView(slot)
+                video.setMediaController(mc)
+            }
         }
         val src = n.props.optString("src")
         val tag = video.tag as? JSONObject ?: JSONObject()
         if (src.isNotEmpty() && tag.optString("src") != src) {
             video.tag = tag.put("src", src)
-            video.setVideoURI(android.net.Uri.parse(src))
+            // file:///android_asset: MediaPlayer asset-схему не понимает —
+            // копируем в cacheDir и отдаём обычный file://.
+            if (src.startsWith("file:///android_asset/")) {
+                val name = src.removePrefix("file:///android_asset/")
+                val f = java.io.File(v.context.cacheDir, name.replace('/', '_'))
+                if (!f.exists() || f.length() == 0L) {
+                    v.context.assets.open(name).use { input ->
+                        f.outputStream().use { output -> input.copyTo(output) }
+                    }
+                }
+                video.setVideoPath(f.absolutePath)
+                video.start()
+            } else {
+                video.setVideoURI(android.net.Uri.parse(src))
+            }
         }
     }
 
@@ -141,6 +166,38 @@ internal object MediaNodes {
                 override fun longPressHelper(p: GeoPoint?): Boolean = false
             }))
             slot.addView(map)
+            // Собственные зум-кнопки M3-стиля: osmdroid CustomZoom рисует их
+            // не по центру; держим вертикальную пару +/- у правого края,
+            // по центру карты (жалоба «+/− не зацентрированы»).
+            val zooms = android.widget.LinearLayout(slot.context).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.END or Gravity.CENTER_VERTICAL)
+                val d = slot.resources.displayMetrics.density
+                setPadding(0, 0, (12 * d).toInt(), 0)
+            }
+            listOf("+" to 1.0, "−" to -1.0).forEach { (label, dz) ->
+                val b = android.widget.TextView(slot.context).apply {
+                    text = label
+                    textSize = 22f
+                    setTextColor(0xFFE2E8F0.toInt())
+                    gravity = Gravity.CENTER
+                    val d = slot.resources.displayMetrics.density
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(0xE6122B44.toInt())
+                        setStroke((1 * d).toInt(), 0xFF475569.toInt())
+                    }
+                    setOnClickListener {
+                        if (dz > 0) map.controller.zoomIn() else map.controller.zoomOut()
+                    }
+                    layoutParams = android.widget.LinearLayout.LayoutParams(
+                        (40 * d).toInt(), (40 * d).toInt()).apply { setMargins(0, (6 * d).toInt(), 0, (6 * d).toInt()) }
+                }
+                zooms.addView(b)
+            }
+            slot.addView(zooms)
         }
         val center = n.props.optJSONObject("center")
         val zoom = n.props.optDouble("zoom", 12.0)
