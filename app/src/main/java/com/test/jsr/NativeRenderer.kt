@@ -69,12 +69,15 @@ class NativeRenderer(
                     val ok = when (v) {
                         is LinearLayout -> lp is LinearLayout.LayoutParams
                         is FrameLayout -> lp is FrameLayout.LayoutParams
+                        // FlexLayout использует MarginLayoutParams-семантику.
+                        is com.test.jsr.FlexLayout -> lp is android.view.ViewGroup.MarginLayoutParams
                         else -> true
                     }
                     if (!ok) {
                         c.layoutParams = when (v) {
                             is LinearLayout -> LinearLayout.LayoutParams(lp.width, lp.height)
                             is FrameLayout -> FrameLayout.LayoutParams(lp.width, lp.height)
+                            is com.test.jsr.FlexLayout -> android.view.ViewGroup.MarginLayoutParams(lp.width, lp.height)
                             else -> lp
                         }
                     }
@@ -317,6 +320,23 @@ class NativeRenderer(
 
     private val ATTACH: Map<Class<out View>, (View, View) -> Unit> = mapOf(
         ScrollView::class.java to { v, child -> scrollChild(v as ScrollView, child) },
+        // FlexLayout (row/column на этой платформе): expanded — weight-ребёнок
+        // (главную меру выдаёт сам FlexLayout), text-center меряется поперёк
+        // на всю ось при EXACTLY-родителе (textAlign:'center' во всю ширину).
+        com.test.jsr.FlexLayout::class.java to { v, child ->
+            val f = v as com.test.jsr.FlexLayout
+            if (child.tag == "jsr-expanded") {
+                f.addView(child, LinearLayout.LayoutParams(0, 0, 1f))
+            } else {
+                // Явные размеры (sizedBox/container width) — священны, как в
+                // FillLayout-ветке: WRAP перетирал sizedBox в 0×0.
+                val lp = child.layoutParams
+                f.addView(child, if (lp != null && (lp.width > 0 || lp.height > 0))
+                    LinearLayout.LayoutParams(lp.width, lp.height)
+                else LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            }
+        },
         FrameLayout::class.java to { v, child -> centerChild(v as FrameLayout, child) },
         // Локальная сборка (GT-P7510): обёртки контракта (padding/gestureDetector/
         // expanded/opacity/sizedBox) передают ограничения ребёнку — MATCH/MATCH,

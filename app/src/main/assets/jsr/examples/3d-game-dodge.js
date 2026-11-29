@@ -253,8 +253,13 @@
 
   function render() {
     jsr.exportState({ score: state.score, lives: state.lives, best: state.best });
+    // Тач-управление (планшет без клавиатуры): пан по сцене двигает кубик,
+    // тап по GAME OVER — рестарт (дубль клавиши R).
     var sceneChildren = [
-      { type: 'scene3d', id: sceneId, interactive: false }
+      { type: 'gestureDetector',
+        onPanUpdate: 'dodge_pan', onPanEnd: 'dodge_pan_end',
+        onTap: 'dodge_tap',
+        child: { type: 'scene3d', id: sceneId, interactive: false } }
     ];
     if (!state.running) {
       sceneChildren.push({
@@ -304,7 +309,17 @@
     if (changed) render();
   });
 
-  jsr.onEvent(function() {});
+  jsr.onEvent(function(actionId, payload) {
+    if (actionId === 'dodge_pan') {
+      var dx = (payload && payload.dx) || 0;
+      if (dx < -2) { keys.left = true; keys.right = false; }
+      else if (dx > 2) { keys.left = false; keys.right = true; }
+    } else if (actionId === 'dodge_pan_end') {
+      keys.left = false; keys.right = false;
+    } else if (actionId === 'dodge_tap' && !state.running) {
+      restart();
+    }
+  });
   jsr.setTitle('Dodge Blocks 3D');
   init();
 })();

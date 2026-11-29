@@ -48,7 +48,7 @@ internal interface NodeMapper {
 }
 
 /** FrameLayout without the centered child attach of plain FrameLayout. */
-internal class FillLayout(context: Context) : FrameLayout(context)
+internal open class FillLayout(context: Context) : FrameLayout(context)
 
 /** Container for a host surface (WebView, GL texture, video player...). */
 class HostContractView(context: Context) : FrameLayout(context) {
@@ -68,8 +68,10 @@ class HostContractView(context: Context) : FrameLayout(context) {
 internal object LayoutMapper : NodeMapper {
     override val factories = mapOf(
         "center" to { c: Context -> FrameLayout(c) },
-        "column" to { c: Context -> LinearLayout(c).apply { orientation = LinearLayout.VERTICAL } },
-        "row" to { c: Context -> LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL } },
+        // FlexLayout: Flutter-семантика меры/распределения (LinearLayout на
+        // этой платформе зажимал WRAP-тексты по ширине первого EXACTLY-сиблинга).
+        "column" to { c: Context -> FlexLayout(c).apply { horizontal = false } },
+        "row" to { c: Context -> FlexLayout(c).apply { horizontal = true } },
         "stack" to { c: Context -> FillLayout(c) },
         // Нативные иконки/позиционирование/aspectRatio (волна 4).
         "icon" to { c: Context -> IconView(c) },
@@ -117,6 +119,8 @@ internal object LayoutMapper : NodeMapper {
             val wpx = NodeProps.pxOf(n.props, "width"); val hpx = NodeProps.pxOf(n.props, "height")
             v.layoutParams = NodeProps.sizedLp(v, wpx, hpx)
         },
+        "row" to flexProps(),
+        "column" to flexProps(),
         "padding" to { v: View, n: JsNode, _: NativeRenderer.EventSink ->
             val ins = NodeProps.boxInset(n.props, "padding")
             if (ins.any { it > 0 }) v.setPadding(ins[0], ins[1], ins[2], ins[3])
@@ -247,7 +251,7 @@ internal object InputMapper : NodeMapper {
         "slider" to { c: Context -> SeekBar(c) },
         "dropdown" to { c: Context -> Spinner(c) },
         "radio" to { c: Context -> RadioView(c) },
-        "gestureDetector" to { c: Context -> FillLayout(c).apply { isClickable = true } },
+        "gestureDetector" to { c: Context -> GestureDetectorLayout(c) },
         "inkWell" to { c: Context -> FillLayout(c).apply { isClickable = true } },
     )
 
@@ -331,6 +335,38 @@ internal object InputMapper : NodeMapper {
         },
         "gestureDetector" to { v: View, n: JsNode, sink: NativeRenderer.EventSink ->
             tapEvents(v, n, sink, "onTap", "onPressed", "onPress")
+            // Flutter-жесты: onPanUpdate (дельты), onTapDown, onPanEnd.
+            // Жесты — СОБЫТИЯ (node.events), не props (нормализатор уносит on*).
+            val panUpdate = n.events.optString("onPanUpdate")
+            val tapDown = n.events.optString("onTapDown")
+            val panEnd = n.events.optString("onPanEnd")
+            if (panUpdate.isNotEmpty() || tapDown.isNotEmpty() || panEnd.isNotEmpty()) {
+                var lastX = 0f; var lastY = 0f; var down = false
+                v.setOnTouchListener { _, ev ->
+                    when (ev.action) {
+                        android.view.MotionEvent.ACTION_DOWN -> {
+                            down = true; lastX = ev.x; lastY = ev.y
+                            if (tapDown.isNotEmpty()) {
+                                sink.onAction(tapDown, """{"x":${ev.x.toInt()},"y":${ev.y.toInt()},"w":${v.width},"h":${v.height}}""")
+                            }
+                            true
+                        }
+                        android.view.MotionEvent.ACTION_MOVE -> {
+                            if (down && panUpdate.isNotEmpty()) {
+                                sink.onAction(panUpdate, """{"dx":${(ev.x - lastX).toInt()},"dy":${(ev.y - lastY).toInt()}}""")
+                            }
+                            lastX = ev.x; lastY = ev.y
+                            true
+                        }
+                        android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                            if (down && panEnd.isNotEmpty()) sink.onAction(panEnd, "{}")
+                            down = false
+                            true
+                        }
+                        else -> false
+                    }
+                }
+            }
         },
         "inkWell" to { v: View, n: JsNode, sink: NativeRenderer.EventSink ->
             tapEvents(v, n, sink, "onTap", "onPressed", "onPress")
@@ -951,4 +987,162 @@ internal class FlowWrapView(context: Context) : ViewGroup(context) {
             rowH = maxOf(rowH, ch.measuredHeight.toFloat())
         }
     }
+}
+
+/**
+ * GestureDetectorLayout: перехватывает MOVE-поток у детей (GLSurfaceView/
+ * VideoView съедают тачи) — pan-события жестов до них не доходили.
+ */
+internal class GestureDetectorLayout(context: Context) : FillLayout(context) {
+    init { isClickable = true }
+    override fun onInterceptTouchEvent(ev: android.view.MotionEvent): Boolean =
+        ev.actionMasked == android.view.MotionEvent.ACTION_MOVE
+}
+
+/**
+ * FlexLayout — row/column с Flutter-семантикой меры. Штатный LinearLayout на
+ * этой платформе зажимал WRAP-текстов до ширины первого EXACTLY-ребёнка
+ * (weather stats: «89%»→27px). Своя мера: главная ось UNSPECIFIED (контент),
+ * поперечная AT_MOST/EXACTLY(stretch); распределение по mainAxisAlignment.
+ */
+internal class FlexLayout(context: Context) : ViewGroup(context) {
+    var horizontal = true
+    var spaceMode = "flexStart" // flexStart|center|flexEnd|spaceAround|spaceBetween
+    var crossMode = "flexStart" // flexStart|center|flexEnd|stretch
+    var spacing = 0
+
+    private fun mainOf(v: View) = if (horizontal) v.measuredWidth else v.measuredHeight
+    private fun crossOf(v: View) = if (horizontal) v.measuredHeight else v.measuredWidth
+    private fun mainMargins(v: View): Int {
+        val lp = v.layoutParams as? MarginLayoutParams ?: return 0
+        return if (horizontal) lp.leftMargin + lp.rightMargin else lp.topMargin + lp.bottomMargin
+    }
+    private fun crossMargins(v: View): Int {
+        val lp = v.layoutParams as? MarginLayoutParams ?: return 0
+        return if (horizontal) lp.topMargin + lp.bottomMargin else lp.leftMargin + lp.rightMargin
+    }
+
+    private fun childSpec(mode: Int, size: Int, stretched: Boolean): Int = when {
+        stretched -> MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY)
+        mode == MeasureSpec.EXACTLY -> MeasureSpec.makeMeasureSpec(size, MeasureSpec.AT_MOST)
+        mode == MeasureSpec.AT_MOST && size > 0 -> MeasureSpec.makeMeasureSpec(size, MeasureSpec.AT_MOST)
+        else -> MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+    }
+
+    override fun onMeasure(ws: Int, hs: Int) {
+        val wMode = MeasureSpec.getMode(ws); val wSize = MeasureSpec.getSize(ws)
+        val hMode = MeasureSpec.getMode(hs); val hSize = MeasureSpec.getSize(hs)
+        val mainMode = if (horizontal) wMode else hMode
+        val mainSize = if (horizontal) wSize else hSize
+        val crossModeSpec = if (horizontal) hMode else wMode
+        val crossSize = if (horizontal) hSize else wSize
+        val crossExact = crossModeSpec == MeasureSpec.EXACTLY
+
+        var used = 0; var maxCross = 0; var weighted = 0f
+        for (i in 0 until childCount) {
+            val ch = getChildAt(i)
+            val lp = ch.layoutParams as? MarginLayoutParams ?: MarginLayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            val weight = (lp as? LinearLayout.LayoutParams)?.weight ?: 0f
+            val flp = ch.layoutParams as? LinearLayout.LayoutParams
+            val mSpec = when {
+                weight > 0f -> MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+                flp != null && (if (horizontal) flp.width else flp.height) > 0 ->
+                    MeasureSpec.makeMeasureSpec(if (horizontal) flp.width else flp.height, MeasureSpec.EXACTLY)
+                else -> MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+            }
+            val fixedCross = if (flp != null) (if (horizontal) flp.height else flp.width) else 0
+            val cSpec = if (fixedCross > 0) MeasureSpec.makeMeasureSpec(fixedCross, MeasureSpec.EXACTLY)
+                else childSpec(crossModeSpec, crossSize,
+                    crossMode == "stretch" || ch.tag == "jsr-text-center")
+                    .let { sp ->
+                        // textAlign:'center' требует полной поперечной ширины
+                        // даже в AT_MOST-родителе (иначе «25:00» прилипал).
+                        if (ch.tag == "jsr-text-center" && !horizontal &&
+                            crossSize > 0) MeasureSpec.makeMeasureSpec(crossSize, MeasureSpec.EXACTLY)
+                        else sp
+                    }
+            if (horizontal) ch.measure(mSpec, cSpec) else ch.measure(cSpec, mSpec)
+            if (weight > 0f) weighted += weight else used += mainOf(ch) + mainMargins(ch)
+            maxCross = maxOf(maxCross, crossOf(ch) + crossMargins(ch))
+        }
+        val free = (mainSize - used).coerceAtLeast(0)
+        if (weighted > 0f) {
+            for (i in 0 until childCount) {
+                val ch = getChildAt(i)
+                val lp = ch.layoutParams as? LinearLayout.LayoutParams ?: continue
+                if (lp.weight > 0f) {
+                    val share = if (weightedChildren() > 0) (free * lp.weight / weighted).toInt() else 0
+                    val mSpec = MeasureSpec.makeMeasureSpec(share.coerceAtLeast(0), MeasureSpec.EXACTLY)
+                    val cSpec = childSpec(crossModeSpec, crossSize,
+                        crossMode == "stretch" || ch.tag == "jsr-text-center")
+                    if (horizontal) ch.measure(mSpec, cSpec) else ch.measure(cSpec, mSpec)
+                    used += mainOf(ch) + mainMargins(ch)
+                    maxCross = maxOf(maxCross, crossOf(ch) + crossMargins(ch))
+                }
+            }
+        }
+        val finalMain = when (mainMode) {
+            MeasureSpec.EXACTLY -> mainSize
+            else -> used
+        }
+        val finalCross = when {
+            crossModeSpec == MeasureSpec.EXACTLY -> crossSize
+            crossModeSpec == MeasureSpec.AT_MOST && crossSize > 0 -> maxCross.coerceAtMost(crossSize)
+            else -> maxCross
+        }
+        setMeasuredDimension(if (horizontal) finalMain else finalCross, if (horizontal) finalCross else finalMain)
+    }
+
+    private fun weightedChildren(): Int {
+        var n = 0
+        for (i in 0 until childCount) {
+            val lp = getChildAt(i).layoutParams as? LinearLayout.LayoutParams ?: continue
+            if (lp.weight > 0f) n++
+        }
+        return n
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val w = r - l; val h = b - t
+        val mainSize = if (horizontal) w else h
+        val crossSize = if (horizontal) h else w
+        var used = 0
+        for (i in 0 until childCount) used += mainOf(getChildAt(i)) + mainMargins(getChildAt(i))
+        var gap = 0; var start = 0
+        when (spaceMode) {
+            "center" -> start = ((mainSize - used) / 2).coerceAtLeast(0)
+            "flexEnd" -> start = (mainSize - used).coerceAtLeast(0)
+            "spaceAround" -> if (childCount > 0) { gap = (mainSize - used) / childCount; start = gap / 2 }
+            "spaceBetween" -> if (childCount > 1) { gap = (mainSize - used) / (childCount - 1) }
+        }
+        var cursor = start
+        for (i in 0 until childCount) {
+            val ch = getChildAt(i)
+            val mm = mainMargins(ch); val cm = crossMargins(ch)
+            val cmSize = mainOf(ch)
+            val crossPos = when (crossMode) {
+                "center" -> ((crossSize - crossOf(ch)) / 2).coerceAtLeast(0)
+                "flexEnd" -> (crossSize - crossOf(ch)).coerceAtLeast(0)
+                else -> 0
+            }
+            val mlp = ch.layoutParams as? MarginLayoutParams
+            if (horizontal) {
+                val x = cursor + (mlp?.leftMargin ?: 0)
+                val y = crossPos + (mlp?.topMargin ?: 0)
+                ch.layout(x, y, x + cmSize, y + crossOf(ch))
+            } else {
+                val y = cursor + (mlp?.topMargin ?: 0)
+                val x = crossPos + (mlp?.leftMargin ?: 0)
+                ch.layout(x, y, x + crossOf(ch), y + cmSize)
+            }
+            cursor += cmSize + mm + if (spaceMode == "spaceAround") gap else gap
+        }
+    }
+}
+
+private fun flexProps(): (View, JsNode, NativeRenderer.EventSink) -> Unit = { v, n, _ ->
+    val f = v as FlexLayout
+    f.spaceMode = n.props.optString("mainAxisAlignment", "flexStart")
+    f.crossMode = n.props.optString("crossAxisAlignment", "flexStart")
+    f.spacing = NodeProps.pxOf(n.props, "spacing")
 }
