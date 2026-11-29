@@ -137,3 +137,10 @@ var __jsrHostEvent = function(target, payload) {
     console.error('jsr host event error: ' + (e && e.message ? e.message : String(e)));
   }
 };
+
+// Нативный ввод клавиатуры (GT-P7510-хост): GalleryActivity.dispatchKeyEvent
+// вызывает __jsrDispatchKey({key,down,repeat}). Имена клавиш — контракт
+// виджетов: 'arrowLeft'/'arrowRight'/'a'/'d'/'r' (3d-game-dodge.onKey).
+function __jsrDispatchKey(ev){
+  if (jsr._keyHandler) { try { jsr._keyHandler(ev); } catch (e) {} }
+}

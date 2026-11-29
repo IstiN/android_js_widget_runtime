@@ -15,6 +15,7 @@ import android.view.ViewGroup
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.TextView
 import android.widget.VideoView
 import org.json.JSONArray
 import org.json.JSONObject
@@ -84,56 +85,88 @@ internal object MediaNodes {
     fun configureVideo(v: View, n: JsNode, sink: NativeRenderer.EventSink) {
         applySlotSize(v, n)
         val slot = (v as HostContractView).slot
-        var video = slot.getChildAt(0) as? VideoView
-        if (video == null) {
-            video = VideoView(slot.context).apply {
-                // SurfaceView рисуется ПОД окном: непрозрачный фон слота
-                // закрывал картинку (кадра не было ни в 720p, ни в 360p).
-                setZOrderOnTop(true)
-                layoutParams = FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
-                    Gravity.CENTER)
-                if (n.props.optBoolean("controls", true)) {
-                    setMediaController(android.widget.MediaController(slot.context))
-                }
-                // Первый кадр сразу после prepare (иначе surface остаётся
-                // пустым до start()); ошибки — контрактный onError.
-                setOnPreparedListener { mp ->
-                    mp.seekTo(1)
-                    if (n.props.optBoolean("autoPlay", false)) mp.start()
-                }
-                setOnErrorListener { _, what, extra ->
-                    n.props.optString("onError").takeIf { it.isNotEmpty() }?.let {
-                        sink.onAction(it, """{"what":$what,"extra":$extra}""")
-                    }
-                    true
-                }
-            }
-            slot.addView(video)
-            // controls:true — нативные кнопки Play/Pause/скраба поверх слота
-            // (JS-сторона контролов для видео не рисует).
-            if (n.props.optBoolean("controls", false)) {
-                val mc = android.widget.MediaController(slot.context)
-                mc.setAnchorView(slot)
-                video.setMediaController(mc)
-            }
+        var card = slot.getChildAt(0) as? VideoCard
+        if (card == null) {
+            // OMX.Nvidia.h264.decode (GT-P7510) отдаёт кадры только в SurfaceView:
+            // VideoView работает (кадры шли), но в скроле рисуется поверх всего.
+            // Компромисс как у YouTube: карточка-превью с Play → fullscreen-диалог
+            // с VideoView + MediaController (верхнее окно, скрол не задет).
+            card = VideoCard(slot.context)
+            card.layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+                Gravity.CENTER)
+            slot.addView(card)
         }
         val src = n.props.optString("src")
-        val tag = video.tag as? JSONObject ?: JSONObject()
-        if (src.isNotEmpty() && tag.optString("src") != src) {
-            video.tag = tag.put("src", src)
-            // file:///android_asset: MediaPlayer asset-схему не понимает —
-            // копируем в cacheDir и отдаём обычный file://.
+        if (src.isNotEmpty() && card.src != src) {
+            card.src = src
+            card.onError = n.props.optString("onError")
+        }
+    }
+
+    /** Карточка-превью: тёмный градиент + круглая Play-кнопка. */
+    class VideoCard(context: Context) : FrameLayout(context) {
+        var src = ""
+        var onError = ""
+
+        init {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFF0B1120.toInt(), 0xFF1E293B.toInt(), 0xFF0B1120.toInt()))
+            val play = TextView(context).apply {
+                text = "▶"
+                textSize = 30f
+                setTextColor(0xFF0F172A.toInt())
+                gravity = Gravity.CENTER
+                val d = resources.displayMetrics.density
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(0xFFE2E8F0.toInt())
+                }
+                layoutParams = LayoutParams((72 * d).toInt(), (72 * d).toInt(), Gravity.CENTER)
+            }
+            addView(play)
+            setOnClickListener { openPlayerDialog() }
+        }
+
+        private fun openPlayerDialog() {
+            if (src.isEmpty()) return
+            var ctx = context
+            var hops = 0
+            while (ctx !is android.app.Activity && ctx is android.content.ContextWrapper && hops < 6) {
+                ctx = (ctx as android.content.ContextWrapper).baseContext; hops++
+            }
+            if (ctx !is android.app.Activity) return
+            val dlg = android.app.Dialog(ctx)
+            dlg.window?.setBackgroundDrawableResource(android.R.color.black)
+
+            val video = VideoView(ctx)
+            val mc = android.widget.MediaController(ctx)
+            mc.setAnchorView(video)
+            video.setMediaController(mc)
+            video.setOnPreparedListener { mp -> mp.seekTo(1); mp.start() }
+            video.setOnCompletionListener { dlg.dismiss() }
+            dlg.setContentView(video, android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT))
+            dlg.setOnDismissListener { video.stopPlayback() }
+            dlg.show()
+            // После show(): до него параметры окна перезаписываются.
+            dlg.window?.setLayout(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+            // asset-схему MediaPlayer не открывает — копия в cacheDir (ключ с
+            // длиной asset инвалидирует старые копии при обновлении ролика).
             if (src.startsWith("file:///android_asset/")) {
                 val name = src.removePrefix("file:///android_asset/")
-                val f = java.io.File(v.context.cacheDir, name.replace('/', '_'))
+                val len = ctx.assets.open(name).use { it.available().toLong() }
+                val f = java.io.File(ctx.cacheDir, name.replace('/', '_') + "_$len")
                 if (!f.exists() || f.length() == 0L) {
-                    v.context.assets.open(name).use { input ->
+                    ctx.assets.open(name).use { input ->
                         f.outputStream().use { output -> input.copyTo(output) }
                     }
                 }
                 video.setVideoPath(f.absolutePath)
-                video.start()
             } else {
                 video.setVideoURI(android.net.Uri.parse(src))
             }

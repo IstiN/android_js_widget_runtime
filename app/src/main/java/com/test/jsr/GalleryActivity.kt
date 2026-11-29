@@ -265,6 +265,32 @@ class GalleryActivity : Activity(), HostSinks, NativeRenderer.EventSink {
         if (err != null) Log.e(TAG, "event $actionId error: $err")
     }
 
+
+    // ---------- клавиатура (jsr.onKey: 3d-game-dodge и др.) ----------
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (::engine.isInitialized) {
+            val key = when (event.keyCode) {
+                android.view.KeyEvent.KEYCODE_DPAD_LEFT -> "arrowLeft"
+                android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> "arrowRight"
+                android.view.KeyEvent.KEYCODE_DPAD_UP -> "arrowUp"
+                android.view.KeyEvent.KEYCODE_DPAD_DOWN -> "arrowDown"
+                android.view.KeyEvent.KEYCODE_A -> "a"
+                android.view.KeyEvent.KEYCODE_D -> "d"
+                android.view.KeyEvent.KEYCODE_R -> "r"
+                else -> null
+            }
+            if (key != null) {
+                val down = event.action == android.view.KeyEvent.ACTION_DOWN
+                val js = "typeof __jsrDispatchKey==='function'&&__jsrDispatchKey(" +
+                    "{key:'$key',down:$down,repeat:${event.repeatCount > 0 && down}});null"
+                val err = engine.eval(js, "key")
+                if (err == null) return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     companion object {
         private const val TAG = "GalleryActivity"
     }

@@ -74,12 +74,17 @@ class Timers(
     }
 
     /** Канал __jsr_raf: {"id":"i3","iid":"..."} — один кадр на запрос. */
+    /** Монотонная база для rAF-elapsed: на GT-P7510 Choreographer отдаёт
+     *  frameTimeNanos из прошлого (кривой vsync), из-за чего elapsed =
+     *  frame - requestedAt уходил в минус, dt становился ~0/отрицательным и
+     *  rAF-игры (3d-game-dodge) застывали: score -0.4, кубик не двигался. */
+    private val monotonicBase = System.nanoTime() / 1_000_000L
+
     @SuppressLint("NewApi")
     override fun requestFrame(id: String) {
-        val requestedAt = System.nanoTime() / 1_000_000L
-        val callback = Choreographer.FrameCallback { frameTimeNanos ->
+        val callback = Choreographer.FrameCallback {
             synchronized(frames) { frames.remove(id) }
-            val elapsed = frameTimeNanos / 1_000_000L - requestedAt
+            val elapsed = System.nanoTime() / 1_000_000L - monotonicBase
             eval("__jsrRaf(${JsStrings.quote(id)}, $elapsed);", "raf")
         }
         synchronized(frames) { frames[id] = callback }
